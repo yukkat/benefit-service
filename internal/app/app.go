@@ -38,6 +38,11 @@ func Run(logger *slog.Logger) error {
 	defer db.Close()
 	logger.Info("connected to database")
 
+	if err := repository.CreateTables(ctx, db); err != nil {
+		return err
+	}
+	logger.Info("database tables are ready")
+
 	srv := &http.Server{
 		Addr:    cfg.RunAddress,
 		Handler: handler.NewRouter(),

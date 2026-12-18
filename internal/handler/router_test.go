@@ -1,13 +1,14 @@
 package handler
 
 import (
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 )
 
 func TestNewRouter_RoutesRegistered(t *testing.T) {
-	router := NewRouter()
+	router := NewRouter(nil, slog.Default())
 
 	routes := []struct {
 		method string

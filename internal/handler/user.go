@@ -1,0 +1,114 @@
+package handler
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/yukkat/benefit-service/internal/auth"
+	"github.com/yukkat/benefit-service/internal/repository"
+)
+
+// Handler хранит зависимости, нужные хендлерам.
+type Handler struct {
+	db     *sql.DB
+	logger *slog.Logger
+}
+
+// credentials — тело запросов регистрации и входа.
+type credentials struct {
+	Login    string `json:"login"`
+	Password string `json:"password"`
+}
+
+// readCredentials разбирает JSON с логином и паролем.
+// Возвращает false, если JSON кривой или поля пустые.
+func readCredentials(r *http.Request) (credentials, bool) {
+	var c credentials
+	if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
+		return c, false
+	}
+	if c.Login == "" || c.Password == "" {
+		return c, false
+	}
+	return c, true
+}
+
+// Register — POST /api/user/register.
+func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
+	c, ok := readCredentials(r)
+	if !ok {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return
+	}
+
+	hash, err := auth.HashPassword(c.Password)
+	if err != nil {
+		h.internalError(w, "hash password", err)
+		return
+	}
+
+	userID, err := repository.CreateUser(r.Context(), h.db, c.Login, hash)
+	if errors.Is(err, repository.ErrLoginTaken) {
+		http.Error(w, "login is already taken", http.StatusConflict)
+		return
+	}
+	if err != nil {
+		h.internalError(w, "create user", err)
+		return
+	}
+
+	h.sendToken(w, userID)
+}
+
+// Login — POST /api/user/login.
+func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
+	c, ok := readCredentials(r)
+	if !ok {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return
+	}
+
+	userID, hash, err := repository.GetUserByLogin(r.Context(), h.db, c.Login)
+	if errors.Is(err, repository.ErrUserNotFound) {
+		http.Error(w, "wrong login or password", http.StatusUnauthorized)
+		return
+	}
+	if err != nil {
+		h.internalError(w, "get user", err)
+		return
+	}
+
+	if !auth.CheckPassword(hash, c.Password) {
+		http.Error(w, "wrong login or password", http.StatusUnauthorized)
+		return
+	}
+
+	h.sendToken(w, userID)
+}
+
+// sendToken создаёт токен и отдаёт его в cookie и в заголовке Authorization.
+func (h *Handler) sendToken(w http.ResponseWriter, userID int) {
+	token, err := auth.BuildToken(userID)
+	if err != nil {
+		h.internalError(w, "build token", err)
+		return
+	}
+
+	http.SetCookie(w, &http.Cookie{
+		Name:     tokenCookieName,
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+	})
+	w.Header().Set("Authorization", "Bearer "+token)
+	w.WriteHeader(http.StatusOK)
+}
+
+// internalError пишет ошибку в лог и отвечает клиенту 500.
+func (h *Handler) internalError(w http.ResponseWriter, action string, err error) {
+	h.logger.Error("internal error", slog.String("action", action), slog.Any("error", err))
+	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+}

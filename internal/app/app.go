@@ -45,7 +45,7 @@ func Run(logger *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:    cfg.RunAddress,
-		Handler: handler.NewRouter(),
+		Handler: handler.NewRouter(db, logger),
 	}
 
 	// Сервер работает в отдельной горутине, а мы ждём сигнала остановки.

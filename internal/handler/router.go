@@ -2,6 +2,8 @@
 package handler
 
 import (
+	"database/sql"
+	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -9,22 +11,30 @@ import (
 )
 
 // NewRouter собирает роутер со всеми эндпоинтами API из спецификации.
-// Пока хендлеры не реализованы, они отвечают 501 Not Implemented.
-func NewRouter() http.Handler {
+// Ещё не реализованные хендлеры отвечают 501 Not Implemented.
+func NewRouter(db *sql.DB, logger *slog.Logger) http.Handler {
+	h := &Handler{db: db, logger: logger}
+
 	r := chi.NewRouter()
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 
 	r.Route("/api/user", func(r chi.Router) {
-		r.Post("/register", notImplemented)
-		r.Post("/login", notImplemented)
+		// Регистрация и вход доступны без токена.
+		r.Post("/register", h.Register)
+		r.Post("/login", h.Login)
 
-		r.Post("/orders", notImplemented)
-		r.Get("/orders", notImplemented)
+		// Остальные ручки — только с токеном.
+		r.Group(func(r chi.Router) {
+			r.Use(Auth)
 
-		r.Get("/balance", notImplemented)
-		r.Post("/balance/withdraw", notImplemented)
-		r.Get("/withdrawals", notImplemented)
+			r.Post("/orders", notImplemented)
+			r.Get("/orders", notImplemented)
+
+			r.Get("/balance", notImplemented)
+			r.Post("/balance/withdraw", notImplemented)
+			r.Get("/withdrawals", notImplemented)
+		})
 	})
 
 	return r

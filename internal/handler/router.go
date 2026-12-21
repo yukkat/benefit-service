@@ -28,8 +28,8 @@ func NewRouter(db *sql.DB, logger *slog.Logger) http.Handler {
 		r.Group(func(r chi.Router) {
 			r.Use(Auth)
 
-			r.Post("/orders", notImplemented)
-			r.Get("/orders", notImplemented)
+			r.Post("/orders", h.UploadOrder)
+			r.Get("/orders", h.GetOrders)
 
 			r.Get("/balance", notImplemented)
 			r.Post("/balance/withdraw", notImplemented)

@@ -87,3 +87,80 @@ func GetOrders(ctx context.Context, db *sql.DB, userID int) ([]Order, error) {
 
 	return orders, nil
 }
+
+// GetPendingOrders возвращает номера заказов, расчёт по которым ещё не закончен
+// (статусы NEW и PROCESSING), — их воркер проверяет в accrual.
+func GetPendingOrders(ctx context.Context, db *sql.DB) ([]string, error) {
+	query := `SELECT number FROM gophermart.orders
+		WHERE status IN ('NEW', 'PROCESSING')
+		ORDER BY uploaded_at`
+
+	rows, err := db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var numbers []string
+	for rows.Next() {
+		var number string
+		if err := rows.Scan(&number); err != nil {
+			return nil, err
+		}
+		numbers = append(numbers, number)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return numbers, nil
+}
+
+// UpdateOrderStatus меняет статус заказа без начисления (PROCESSING или INVALID).
+// Заказ в финальном статусе не трогаем.
+func UpdateOrderStatus(ctx context.Context, db *sql.DB, number, status string) error {
+	query := `UPDATE gophermart.orders SET status = $1
+		WHERE number = $2 AND status IN ('NEW', 'PROCESSING')`
+
+	_, err := db.ExecContext(ctx, query, status, number)
+	return err
+}
+
+// ProcessOrder в одной транзакции ставит заказу статус PROCESSED с начислением
+// и увеличивает баланс владельца заказа.
+func ProcessOrder(ctx context.Context, db *sql.DB, number string, accrual float64) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	// Если до Commit дело не дошло, отменяем все изменения.
+	// После успешного Commit вызов Rollback ничего не делает.
+	defer tx.Rollback()
+
+	// Условие по статусу не даст начислить баллы за один заказ дважды:
+	// если заказ уже PROCESSED, запрос ничего не обновит.
+	var userID int
+	err = tx.QueryRowContext(ctx,
+		`UPDATE gophermart.orders SET status = 'PROCESSED', accrual = $1
+		WHERE number = $2 AND status IN ('NEW', 'PROCESSING')
+		RETURNING user_id`,
+		accrual, number,
+	).Scan(&userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	_, err = tx.ExecContext(ctx,
+		`UPDATE gophermart.users SET balance = balance + $1 WHERE id = $2`,
+		accrual, userID,
+	)
+	if err != nil {
+		return err
+	}
+
+	return tx.Commit()
+}

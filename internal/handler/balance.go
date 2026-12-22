@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/yukkat/benefit-service/internal/middleware"
 	"github.com/yukkat/benefit-service/internal/repository"
 )
 
@@ -17,7 +18,7 @@ type withdrawRequest struct {
 
 // GetBalance — GET /api/user/balance.
 func (h *Handler) GetBalance(w http.ResponseWriter, r *http.Request) {
-	userID := userIDFromContext(r.Context())
+	userID := middleware.UserIDFromContext(r.Context())
 
 	balance, err := repository.GetBalance(r.Context(), h.db, userID)
 	if err != nil {
@@ -45,7 +46,7 @@ func (h *Handler) Withdraw(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := userIDFromContext(r.Context())
+	userID := middleware.UserIDFromContext(r.Context())
 
 	err := repository.Withdraw(r.Context(), h.db, userID, req.Order, req.Sum)
 	if errors.Is(err, repository.ErrNotEnoughFunds) {
@@ -62,7 +63,7 @@ func (h *Handler) Withdraw(w http.ResponseWriter, r *http.Request) {
 
 // GetWithdrawals — GET /api/user/withdrawals.
 func (h *Handler) GetWithdrawals(w http.ResponseWriter, r *http.Request) {
-	userID := userIDFromContext(r.Context())
+	userID := middleware.UserIDFromContext(r.Context())
 
 	withdrawals, err := repository.GetWithdrawals(r.Context(), h.db, userID)
 	if err != nil {

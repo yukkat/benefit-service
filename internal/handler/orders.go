@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/yukkat/benefit-service/internal/middleware"
 	"github.com/yukkat/benefit-service/internal/repository"
 )
 
@@ -29,7 +30,7 @@ func (h *Handler) UploadOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID := userIDFromContext(r.Context())
+	userID := middleware.UserIDFromContext(r.Context())
 
 	err = repository.AddOrder(r.Context(), h.db, userID, number)
 	if errors.Is(err, repository.ErrOrderUploadedByUser) {
@@ -50,7 +51,7 @@ func (h *Handler) UploadOrder(w http.ResponseWriter, r *http.Request) {
 
 // GetOrders — GET /api/user/orders.
 func (h *Handler) GetOrders(w http.ResponseWriter, r *http.Request) {
-	userID := userIDFromContext(r.Context())
+	userID := middleware.UserIDFromContext(r.Context())
 
 	orders, err := repository.GetOrders(r.Context(), h.db, userID)
 	if err != nil {

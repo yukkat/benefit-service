@@ -1,4 +1,4 @@
-// Package handler содержит HTTP-слой сервиса: роутер, хендлеры и middleware.
+// Package handler содержит HTTP-слой сервиса: роутер и хендлеры.
 package handler
 
 import (
@@ -7,7 +7,9 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
+	chimw "github.com/go-chi/chi/v5/middleware"
+
+	"github.com/yukkat/benefit-service/internal/middleware"
 )
 
 // NewRouter собирает роутер со всеми эндпоинтами API из спецификации.
@@ -15,8 +17,12 @@ func NewRouter(db *sql.DB, logger *slog.Logger) http.Handler {
 	h := &Handler{db: db, logger: logger}
 
 	r := chi.NewRouter()
-	r.Use(middleware.Logger)
-	r.Use(middleware.Recoverer)
+	r.Use(chimw.Logger)
+	r.Use(chimw.Recoverer)
+	// Сжимаем ответы, если клиент прислал Accept-Encoding: gzip.
+	r.Use(middleware.Compress)
+	// Распаковываем запросы с Content-Encoding: gzip.
+	r.Use(middleware.Decompress)
 
 	r.Route("/api/user", func(r chi.Router) {
 		// Регистрация и вход доступны без токена.
@@ -25,7 +31,7 @@ func NewRouter(db *sql.DB, logger *slog.Logger) http.Handler {
 
 		// Остальные ручки — только с токеном.
 		r.Group(func(r chi.Router) {
-			r.Use(Auth)
+			r.Use(middleware.Auth)
 
 			r.Post("/orders", h.UploadOrder)
 			r.Get("/orders", h.GetOrders)

@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/yukkat/benefit-service/internal/auth"
+	"github.com/yukkat/benefit-service/internal/middleware"
 	"github.com/yukkat/benefit-service/internal/repository"
 )
 
@@ -98,7 +99,7 @@ func (h *Handler) sendToken(w http.ResponseWriter, userID int) {
 	}
 
 	http.SetCookie(w, &http.Cookie{
-		Name:     tokenCookieName,
+		Name:     middleware.TokenCookieName,
 		Value:    token,
 		Path:     "/",
 		HttpOnly: true,

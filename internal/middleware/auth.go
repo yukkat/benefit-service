@@ -1,4 +1,5 @@
-package handler
+// Package middleware содержит HTTP middleware сервиса: авторизацию и gzip.
+package middleware
 
 import (
 	"context"
@@ -8,8 +9,8 @@ import (
 	"github.com/yukkat/benefit-service/internal/auth"
 )
 
-// tokenCookieName — имя cookie с JWT.
-const tokenCookieName = "token"
+// TokenCookieName — имя cookie с JWT.
+const TokenCookieName = "token"
 
 // contextKey — свой тип ключа, чтобы не пересечься с чужими ключами в context.
 type contextKey string
@@ -22,7 +23,7 @@ const userIDKey contextKey = "user_id"
 func Auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := ""
-		if cookie, err := r.Cookie(tokenCookieName); err == nil {
+		if cookie, err := r.Cookie(TokenCookieName); err == nil {
 			token = cookie.Value
 		} else {
 			token = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -44,8 +45,8 @@ func Auth(next http.Handler) http.Handler {
 	})
 }
 
-// userIDFromContext достаёт id пользователя, который положил middleware Auth.
-func userIDFromContext(ctx context.Context) int {
+// UserIDFromContext достаёт id пользователя, который положил middleware Auth.
+func UserIDFromContext(ctx context.Context) int {
 	userID, _ := ctx.Value(userIDKey).(int)
 	return userID
 }

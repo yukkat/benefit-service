@@ -11,7 +11,6 @@ import (
 )
 
 // NewRouter собирает роутер со всеми эндпоинтами API из спецификации.
-// Ещё не реализованные хендлеры отвечают 501 Not Implemented.
 func NewRouter(db *sql.DB, logger *slog.Logger) http.Handler {
 	h := &Handler{db: db, logger: logger}
 
@@ -31,15 +30,11 @@ func NewRouter(db *sql.DB, logger *slog.Logger) http.Handler {
 			r.Post("/orders", h.UploadOrder)
 			r.Get("/orders", h.GetOrders)
 
-			r.Get("/balance", notImplemented)
-			r.Post("/balance/withdraw", notImplemented)
-			r.Get("/withdrawals", notImplemented)
+			r.Get("/balance", h.GetBalance)
+			r.Post("/balance/withdraw", h.Withdraw)
+			r.Get("/withdrawals", h.GetWithdrawals)
 		})
 	})
 
 	return r
-}
-
-func notImplemented(w http.ResponseWriter, _ *http.Request) {
-	http.Error(w, http.StatusText(http.StatusNotImplemented), http.StatusNotImplemented)
 }

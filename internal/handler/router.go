@@ -13,8 +13,9 @@ import (
 )
 
 // NewRouter собирает роутер со всеми эндпоинтами API из спецификации.
-func NewRouter(db *sql.DB, logger *slog.Logger) http.Handler {
-	h := &Handler{db: db, logger: logger}
+// jwtSecret — ключ, которым подписываются и проверяются токены.
+func NewRouter(db *sql.DB, logger *slog.Logger, jwtSecret string) http.Handler {
+	h := &Handler{db: db, logger: logger, jwtSecret: jwtSecret}
 
 	r := chi.NewRouter()
 	r.Use(chimw.Logger)
@@ -31,7 +32,7 @@ func NewRouter(db *sql.DB, logger *slog.Logger) http.Handler {
 
 		// Остальные ручки — только с токеном.
 		r.Group(func(r chi.Router) {
-			r.Use(middleware.Auth)
+			r.Use(middleware.Auth(jwtSecret))
 
 			r.Post("/orders", h.UploadOrder)
 			r.Get("/orders", h.GetOrders)

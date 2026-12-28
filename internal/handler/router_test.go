@@ -8,7 +8,7 @@ import (
 )
 
 func TestNewRouter_RoutesRegistered(t *testing.T) {
-	router := NewRouter(nil, slog.Default())
+	router := NewRouter(nil, slog.Default(), "test-secret")
 
 	routes := []struct {
 		method string

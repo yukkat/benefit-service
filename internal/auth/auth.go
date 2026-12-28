@@ -9,9 +9,6 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// secretKey — ключ для подписи токенов.
-const secretKey = "gophermart-secret-key"
-
 // tokenTTL — сколько живёт токен.
 const tokenTTL = 24 * time.Hour
 
@@ -36,8 +33,8 @@ func CheckPassword(hash, password string) bool {
 	return err == nil
 }
 
-// BuildToken создаёт подписанный JWT с id пользователя.
-func BuildToken(userID int) (string, error) {
+// BuildToken создаёт JWT с id пользователя, подписанный ключом secret.
+func BuildToken(userID int, secret string) (string, error) {
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims{
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(tokenTTL)),
@@ -45,11 +42,11 @@ func BuildToken(userID int) (string, error) {
 		UserID: userID,
 	})
 
-	return token.SignedString([]byte(secretKey))
+	return token.SignedString([]byte(secret))
 }
 
-// ParseToken проверяет токен и возвращает id пользователя из него.
-func ParseToken(tokenString string) (int, error) {
+// ParseToken проверяет подпись токена ключом secret и возвращает id пользователя из него.
+func ParseToken(tokenString, secret string) (int, error) {
 	c := &claims{}
 
 	token, err := jwt.ParseWithClaims(tokenString, c, func(t *jwt.Token) (any, error) {
@@ -57,7 +54,7 @@ func ParseToken(tokenString string) (int, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, errors.New("unexpected signing method")
 		}
-		return []byte(secretKey), nil
+		return []byte(secret), nil
 	})
 	if err != nil {
 		return 0, err

@@ -14,8 +14,9 @@ import (
 
 // Handler хранит зависимости, нужные хендлерам.
 type Handler struct {
-	db     *sql.DB
-	logger *slog.Logger
+	db        *sql.DB
+	logger    *slog.Logger
+	jwtSecret string // ключ подписи JWT
 }
 
 // credentials — тело запросов регистрации и входа.
@@ -92,7 +93,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 
 // sendToken создаёт токен и отдаёт его в cookie и в заголовке Authorization.
 func (h *Handler) sendToken(w http.ResponseWriter, userID int) {
-	token, err := auth.BuildToken(userID)
+	token, err := auth.BuildToken(userID, h.jwtSecret)
 	if err != nil {
 		h.internalError(w, "build token", err)
 		return

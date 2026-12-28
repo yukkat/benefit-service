@@ -17,12 +17,12 @@ func TestPassword(t *testing.T) {
 }
 
 func TestToken(t *testing.T) {
-	token, err := BuildToken(42)
+	token, err := BuildToken(42, "test-secret")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	userID, err := ParseToken(token)
+	userID, err := ParseToken(token, "test-secret")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,12 @@ func TestToken(t *testing.T) {
 		t.Errorf("got user id %d, want 42", userID)
 	}
 
-	if _, err := ParseToken("not-a-token"); err == nil {
+	if _, err := ParseToken("not-a-token", "test-secret"); err == nil {
 		t.Error("bad token was accepted")
+	}
+
+	// Токен, подписанный другим ключом, принимать нельзя.
+	if _, err := ParseToken(token, "other-secret"); err == nil {
+		t.Error("token signed with another secret was accepted")
 	}
 }

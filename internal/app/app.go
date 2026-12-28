@@ -17,8 +17,21 @@ import (
 	"github.com/yukkat/benefit-service/internal/worker"
 )
 
-// shutdownTimeout — сколько ждём завершения текущих запросов при остановке.
-const shutdownTimeout = 5 * time.Second
+// Таймауты HTTP-сервера. Без них медленный клиент (например, присылающий
+// заголовки по байту) может держать соединение сколько угодно долго.
+const (
+	// readHeaderTimeout — сколько ждём заголовки запроса.
+	readHeaderTimeout = 5 * time.Second
+	// readTimeout — сколько ждём весь запрос вместе с телом.
+	readTimeout = 10 * time.Second
+	// writeTimeout — сколько даём на обработку запроса и отправку ответа.
+	writeTimeout = 10 * time.Second
+	// idleTimeout — сколько держим открытым keep-alive соединение без запросов.
+	idleTimeout = 60 * time.Second
+
+	// shutdownTimeout — сколько ждём завершения текущих запросов при остановке.
+	shutdownTimeout = 5 * time.Second
+)
 
 // Run запускает сервис и блокируется до его остановки (Ctrl+C или SIGTERM).
 func Run(logger *slog.Logger) error {
@@ -29,6 +42,9 @@ func Run(logger *slog.Logger) error {
 	}
 	if cfg.AccrualSystemAddress == "" {
 		return errors.New("accrual system address is not set: use -r flag or ACCRUAL_SYSTEM_ADDRESS")
+	}
+	if cfg.JWTSecret == "" {
+		return errors.New("jwt secret is not set: use -k flag or JWT_SECRET")
 	}
 
 	// ctx отменится, когда придёт сигнал остановки.
@@ -56,13 +72,20 @@ func Run(logger *slog.Logger) error {
 	}()
 
 	srv := &http.Server{
-		Addr:    cfg.RunAddress,
-		Handler: handler.NewRouter(db, logger),
+		Addr:              cfg.RunAddress,
+		Handler:           handler.NewRouter(db, logger, cfg.JWTSecret),
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
+		IdleTimeout:       idleTimeout,
 	}
 
 	// Сервер работает в отдельной горутине, а мы ждём сигнала остановки.
+	// Канал serverDone закроется, когда горутина сервера завершится.
 	errCh := make(chan error, 1)
+	serverDone := make(chan struct{})
 	go func() {
+		defer close(serverDone)
 		logger.Info("starting gophermart", slog.String("address", srv.Addr))
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
@@ -84,8 +107,17 @@ func Run(logger *slog.Logger) error {
 	defer cancel()
 
 	err = srv.Shutdown(shutdownCtx)
+	if err != nil {
+		logger.Error("graceful shutdown failed, closing server", slog.Any("error", err))
+		if closeErr := srv.Close(); closeErr != nil {
+			logger.Error("close server", slog.Any("error", closeErr))
+		}
+	}
 
-	// ctx уже отменён, поэтому воркер скоро завершится — дожидаемся его.
+	// Базу закроет defer db.Close() при выходе из Run, поэтому сначала
+	// дожидаемся сервера и воркера, чтобы никто не работал с закрытой базой.
+	<-serverDone
+	// ctx уже отменён, поэтому воркер скоро завершится.
 	<-workerDone
 
 	return err

@@ -10,7 +10,7 @@
 ```
 cd cmd/gophermart
 go build -buildvcs=false -o gophermart
-./gophermart -a :8080 -d "postgresql://user:pass@localhost/praktikum?sslmode=disable" -r http://localhost:8081
+JWT_SECRET="$(openssl rand -hex 32)" ./gophermart -a :8080 -d "postgresql://user:pass@localhost/praktikum?sslmode=disable" -r http://localhost:8081
 ```
 
 Настройки (переменная окружения важнее флага):
@@ -20,6 +20,10 @@ go build -buildvcs=false -o gophermart
 | `-a` | `RUN_ADDRESS`            | адрес и порт сервиса               | `:8080`      |
 | `-d` | `DATABASE_URI`           | адрес подключения к PostgreSQL     | —            |
 | `-r` | `ACCRUAL_SYSTEM_ADDRESS` | адрес системы расчёта начислений   | —            |
+| `-k` | `JWT_SECRET`             | ключ подписи JWT-токенов           | —            |
+
+Без `-d`, `-r` или `-k` сервис не запускается. Ключ JWT лучше передавать через `JWT_SECRET`,
+а не флагом: флаги видны в списке процессов.
 
 Систему начислений для локальной проверки можно запустить из `cmd/accrual/`, например:
 

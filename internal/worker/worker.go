@@ -22,6 +22,9 @@ func Run(ctx context.Context, db *sql.DB, address string, logger *slog.Logger) {
 	ticker := time.NewTicker(checkInterval)
 	defer ticker.Stop()
 
+	// Время следующей попытки для заказов, по которым accrual выдал ошибку.
+	orderRetries := retries{}
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -29,7 +32,7 @@ func Run(ctx context.Context, db *sql.DB, address string, logger *slog.Logger) {
 		case <-ticker.C:
 		}
 
-		wait := checkOrders(ctx, db, address, logger)
+		wait := checkOrders(ctx, db, address, logger, orderRetries)
 		if wait == 0 {
 			continue
 		}
@@ -46,9 +49,10 @@ func Run(ctx context.Context, db *sql.DB, address string, logger *slog.Logger) {
 }
 
 // checkOrders проверяет все необработанные заказы по одному.
+// Заказы, по которым недавно была ошибка, пропускает до их времени в orderRetries.
 // Если accrual ответил 429, прекращает проверку и возвращает,
 // сколько нужно подождать; иначе возвращает 0.
-func checkOrders(ctx context.Context, db *sql.DB, address string, logger *slog.Logger) time.Duration {
+func checkOrders(ctx context.Context, db *sql.DB, address string, logger *slog.Logger, orderRetries retries) time.Duration {
 	numbers, err := repository.GetPendingOrders(ctx, db)
 	if err != nil {
 		logger.Error("get pending orders", slog.Any("error", err))
@@ -56,21 +60,38 @@ func checkOrders(ctx context.Context, db *sql.DB, address string, logger *slog.L
 	}
 
 	for _, number := range numbers {
+		if !orderRetries.canCheck(number, time.Now()) {
+			continue
+		}
+
 		info, err := accrual.GetOrder(ctx, address, number)
 
 		var tooMany *accrual.TooManyRequestsError
 		if errors.As(err, &tooMany) {
+			if tooMany.HeaderErr != nil {
+				logger.Warn("bad Retry-After from accrual, using default",
+					slog.Any("error", tooMany.HeaderErr),
+					slog.Duration("retry_after", tooMany.RetryAfter))
+			}
 			return tooMany.RetryAfter
 		}
 		if errors.Is(err, accrual.ErrOrderNotRegistered) {
-			// Заказ ещё не появился в accrual — проверим в следующий раз.
+			// Заказ ещё не появился в accrual — это не сбой, проверим в следующий раз.
+			orderRetries.succeeded(number)
 			continue
+		}
+		if ctx.Err() != nil {
+			// Сервис останавливают — это не ошибка accrual.
+			return 0
 		}
 		if err != nil {
+			delay := orderRetries.failed(number, time.Now())
 			logger.Error("get order from accrual",
-				slog.String("order", number), slog.Any("error", err))
+				slog.String("order", number), slog.Any("error", err),
+				slog.Duration("next_try_in", delay))
 			continue
 		}
+		orderRetries.succeeded(number)
 
 		if err := saveOrderInfo(ctx, db, number, info); err != nil {
 			logger.Error("save order status",

@@ -20,7 +20,7 @@ type withdrawRequest struct {
 func (h *Handler) GetBalance(w http.ResponseWriter, r *http.Request) {
 	userID := middleware.UserIDFromContext(r.Context())
 
-	balance, err := repository.GetBalance(r.Context(), h.db, userID)
+	balance, err := h.storage.GetBalance(r.Context(), userID)
 	if err != nil {
 		h.internalError(w, "get balance", err)
 		return
@@ -32,6 +32,7 @@ func (h *Handler) GetBalance(w http.ResponseWriter, r *http.Request) {
 // Withdraw — POST /api/user/balance/withdraw.
 func (h *Handler) Withdraw(w http.ResponseWriter, r *http.Request) {
 	var req withdrawRequest
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodySize)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
@@ -48,7 +49,7 @@ func (h *Handler) Withdraw(w http.ResponseWriter, r *http.Request) {
 
 	userID := middleware.UserIDFromContext(r.Context())
 
-	err := repository.Withdraw(r.Context(), h.db, userID, req.Order, req.Sum)
+	err := h.storage.Withdraw(r.Context(), userID, req.Order, req.Sum)
 	if errors.Is(err, repository.ErrNotEnoughFunds) {
 		http.Error(w, "not enough funds", http.StatusPaymentRequired)
 		return
@@ -65,7 +66,7 @@ func (h *Handler) Withdraw(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) GetWithdrawals(w http.ResponseWriter, r *http.Request) {
 	userID := middleware.UserIDFromContext(r.Context())
 
-	withdrawals, err := repository.GetWithdrawals(r.Context(), h.db, userID)
+	withdrawals, err := h.storage.GetWithdrawals(r.Context(), userID)
 	if err != nil {
 		h.internalError(w, "get withdrawals", err)
 		return

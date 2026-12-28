@@ -9,6 +9,16 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
+// Storage — хранилище сервиса в PostgreSQL. Все запросы к базе — его методы.
+type Storage struct {
+	db *sql.DB
+}
+
+// NewStorage создаёт хранилище поверх открытого подключения.
+func NewStorage(db *sql.DB) *Storage {
+	return &Storage{db: db}
+}
+
 // OpenDB открывает подключение к PostgreSQL и проверяет, что база отвечает.
 func OpenDB(ctx context.Context, dsn string) (*sql.DB, error) {
 	db, err := sql.Open("pgx", dsn)

@@ -14,16 +14,22 @@ type Config struct {
 	JWTSecret            string // ключ подписи JWT-токенов
 }
 
-// Load читает флаги, а затем перезаписывает их значения
-// переменными окружения, если они заданы.
-func Load() Config {
+// Load читает флаги из args (в main это os.Args[1:]), а затем перезаписывает
+// их значения переменными окружения, если они заданы.
+// Возвращает ошибку, если флаги неверные.
+func Load(args []string) (Config, error) {
 	var cfg Config
 
-	flag.StringVar(&cfg.RunAddress, "a", ":8080", "адрес и порт запуска сервиса")
-	flag.StringVar(&cfg.DatabaseURI, "d", "", "адрес подключения к базе данных")
-	flag.StringVar(&cfg.AccrualSystemAddress, "r", "", "адрес системы расчёта начислений")
-	flag.StringVar(&cfg.JWTSecret, "k", "", "ключ подписи JWT-токенов")
-	flag.Parse()
+	// Свой набор флагов, а не глобальный flag.CommandLine,
+	// чтобы Load можно было вызывать в тестах много раз.
+	flags := flag.NewFlagSet("gophermart", flag.ContinueOnError)
+	flags.StringVar(&cfg.RunAddress, "a", ":8080", "адрес и порт запуска сервиса")
+	flags.StringVar(&cfg.DatabaseURI, "d", "", "адрес подключения к базе данных")
+	flags.StringVar(&cfg.AccrualSystemAddress, "r", "", "адрес системы расчёта начислений")
+	flags.StringVar(&cfg.JWTSecret, "k", "", "ключ подписи JWT-токенов")
+	if err := flags.Parse(args); err != nil {
+		return cfg, err
+	}
 
 	if env := os.Getenv("RUN_ADDRESS"); env != "" {
 		cfg.RunAddress = env
@@ -38,5 +44,5 @@ func Load() Config {
 		cfg.JWTSecret = env
 	}
 
-	return cfg
+	return cfg, nil
 }

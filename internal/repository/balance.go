@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"time"
 )
@@ -24,18 +23,18 @@ type Withdrawal struct {
 }
 
 // GetBalance возвращает баланс пользователя.
-func GetBalance(ctx context.Context, db *sql.DB, userID int) (Balance, error) {
+func (s *Storage) GetBalance(ctx context.Context, userID int) (Balance, error) {
 	query := `SELECT balance, withdrawn FROM gophermart.users WHERE id = $1`
 
 	var b Balance
-	err := db.QueryRowContext(ctx, query, userID).Scan(&b.Current, &b.Withdrawn)
+	err := s.db.QueryRowContext(ctx, query, userID).Scan(&b.Current, &b.Withdrawn)
 	return b, err
 }
 
 // Withdraw в одной транзакции списывает баллы с баланса и сохраняет запись о списании.
 // Если баллов не хватает, возвращает ErrNotEnoughFunds.
-func Withdraw(ctx context.Context, db *sql.DB, userID int, order string, sum float64) error {
-	tx, err := db.BeginTx(ctx, nil)
+func (s *Storage) Withdraw(ctx context.Context, userID int, order string, sum float64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -75,13 +74,13 @@ func Withdraw(ctx context.Context, db *sql.DB, userID int, order string, sum flo
 }
 
 // GetWithdrawals возвращает списания пользователя, новые — первыми.
-func GetWithdrawals(ctx context.Context, db *sql.DB, userID int) ([]Withdrawal, error) {
+func (s *Storage) GetWithdrawals(ctx context.Context, userID int) ([]Withdrawal, error) {
 	query := `SELECT order_number, sum, processed_at
 		FROM gophermart.withdrawals
 		WHERE user_id = $1
 		ORDER BY processed_at DESC`
 
-	rows, err := db.QueryContext(ctx, query, userID)
+	rows, err := s.db.QueryContext(ctx, query, userID)
 	if err != nil {
 		return nil, err
 	}

@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"database/sql"
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -12,9 +12,21 @@ import (
 	"github.com/yukkat/benefit-service/internal/repository"
 )
 
+// Storage — то, что хендлерам нужно от хранилища.
+// В работе это *repository.Storage, в тестах — фейк.
+type Storage interface {
+	CreateUser(ctx context.Context, login, passwordHash string) (int, error)
+	GetUserByLogin(ctx context.Context, login string) (int, string, error)
+	AddOrder(ctx context.Context, userID int, number string) error
+	GetOrders(ctx context.Context, userID int) ([]repository.Order, error)
+	GetBalance(ctx context.Context, userID int) (repository.Balance, error)
+	Withdraw(ctx context.Context, userID int, order string, sum float64) error
+	GetWithdrawals(ctx context.Context, userID int) ([]repository.Withdrawal, error)
+}
+
 // Handler хранит зависимости, нужные хендлерам.
 type Handler struct {
-	db        *sql.DB
+	storage   Storage
 	logger    *slog.Logger
 	jwtSecret string // ключ подписи JWT
 }
@@ -26,9 +38,10 @@ type credentials struct {
 }
 
 // readCredentials разбирает JSON с логином и паролем.
-// Возвращает false, если JSON кривой или поля пустые.
-func readCredentials(r *http.Request) (credentials, bool) {
+// Возвращает false, если JSON кривой, слишком большой или поля пустые.
+func readCredentials(w http.ResponseWriter, r *http.Request) (credentials, bool) {
 	var c credentials
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodySize)
 	if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
 		return c, false
 	}
@@ -40,7 +53,7 @@ func readCredentials(r *http.Request) (credentials, bool) {
 
 // Register — POST /api/user/register.
 func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
-	c, ok := readCredentials(r)
+	c, ok := readCredentials(w, r)
 	if !ok {
 		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
@@ -52,7 +65,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID, err := repository.CreateUser(r.Context(), h.db, c.Login, hash)
+	userID, err := h.storage.CreateUser(r.Context(), c.Login, hash)
 	if errors.Is(err, repository.ErrLoginTaken) {
 		http.Error(w, "login is already taken", http.StatusConflict)
 		return
@@ -67,13 +80,13 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 
 // Login — POST /api/user/login.
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
-	c, ok := readCredentials(r)
+	c, ok := readCredentials(w, r)
 	if !ok {
 		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}
 
-	userID, hash, err := repository.GetUserByLogin(r.Context(), h.db, c.Login)
+	userID, hash, err := h.storage.GetUserByLogin(r.Context(), c.Login)
 	if errors.Is(err, repository.ErrUserNotFound) {
 		http.Error(w, "wrong login or password", http.StatusUnauthorized)
 		return

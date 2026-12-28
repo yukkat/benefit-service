@@ -6,9 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"os"
-	"os/signal"
-	"syscall"
 	"time"
 
 	"github.com/yukkat/benefit-service/internal/config"
@@ -33,10 +30,9 @@ const (
 	shutdownTimeout = 5 * time.Second
 )
 
-// Run запускает сервис и блокируется до его остановки (Ctrl+C или SIGTERM).
-func Run(logger *slog.Logger) error {
-	cfg := config.Load()
-
+// Run запускает сервис и блокируется, пока не отменят ctx
+// (в main он отменяется по Ctrl+C или SIGTERM).
+func Run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if cfg.DatabaseURI == "" {
 		return errors.New("database URI is not set: use -d flag or DATABASE_URI")
 	}
@@ -47,8 +43,8 @@ func Run(logger *slog.Logger) error {
 		return errors.New("jwt secret is not set: use -k flag or JWT_SECRET")
 	}
 
-	// ctx отменится, когда придёт сигнал остановки.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// stop отменяет ctx, если сервер упал сам, — так останавливаем воркер.
+	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 
 	db, err := repository.OpenDB(ctx, cfg.DatabaseURI)
@@ -58,7 +54,8 @@ func Run(logger *slog.Logger) error {
 	defer db.Close()
 	logger.Info("connected to database")
 
-	if err := repository.CreateTables(ctx, db); err != nil {
+	storage := repository.NewStorage(db)
+	if err := storage.CreateTables(ctx); err != nil {
 		return err
 	}
 	logger.Info("database tables are ready")
@@ -67,13 +64,13 @@ func Run(logger *slog.Logger) error {
 	// Канал workerDone закроется, когда воркер завершится.
 	workerDone := make(chan struct{})
 	go func() {
-		worker.Run(ctx, db, cfg.AccrualSystemAddress, logger)
+		worker.Run(ctx, storage, cfg.AccrualSystemAddress, logger)
 		close(workerDone)
 	}()
 
 	srv := &http.Server{
 		Addr:              cfg.RunAddress,
-		Handler:           handler.NewRouter(db, logger, cfg.JWTSecret),
+		Handler:           handler.NewRouter(storage, logger, cfg.JWTSecret),
 		ReadHeaderTimeout: readHeaderTimeout,
 		ReadTimeout:       readTimeout,
 		WriteTimeout:      writeTimeout,

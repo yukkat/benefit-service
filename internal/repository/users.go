@@ -14,7 +14,7 @@ var ErrUserNotFound = errors.New("user not found")
 
 // CreateUser добавляет пользователя и возвращает его id.
 // Если логин уже занят, возвращает ErrLoginTaken.
-func CreateUser(ctx context.Context, db *sql.DB, login, passwordHash string) (int, error) {
+func (s *Storage) CreateUser(ctx context.Context, login, passwordHash string) (int, error) {
 	// При занятом логине запрос не вставит строку
 	// и ничего не вернёт — тогда Scan отдаст sql.ErrNoRows.
 	query := `INSERT INTO gophermart.users (login, password_hash)
@@ -23,7 +23,7 @@ func CreateUser(ctx context.Context, db *sql.DB, login, passwordHash string) (in
 		RETURNING id`
 
 	var id int
-	err := db.QueryRowContext(ctx, query, login, passwordHash).Scan(&id)
+	err := s.db.QueryRowContext(ctx, query, login, passwordHash).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrLoginTaken
 	}
@@ -36,12 +36,12 @@ func CreateUser(ctx context.Context, db *sql.DB, login, passwordHash string) (in
 
 // GetUserByLogin возвращает id и хеш пароля пользователя.
 // Если пользователя нет, возвращает ErrUserNotFound.
-func GetUserByLogin(ctx context.Context, db *sql.DB, login string) (int, string, error) {
+func (s *Storage) GetUserByLogin(ctx context.Context, login string) (int, string, error) {
 	query := `SELECT id, password_hash FROM gophermart.users WHERE login = $1`
 
 	var id int
 	var passwordHash string
-	err := db.QueryRowContext(ctx, query, login).Scan(&id, &passwordHash)
+	err := s.db.QueryRowContext(ctx, query, login).Scan(&id, &passwordHash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, "", ErrUserNotFound
 	}

@@ -24,13 +24,13 @@ type Order struct {
 // AddOrder сохраняет новый заказ со статусом NEW.
 // Если номер уже есть в базе, возвращает ErrOrderUploadedByUser
 // или ErrOrderUploadedByOther — в зависимости от того, чей это заказ.
-func AddOrder(ctx context.Context, db *sql.DB, userID int, number string) error {
+func (s *Storage) AddOrder(ctx context.Context, userID int, number string) error {
 	// При повторном номере запрос ничего не вставит, и RowsAffected будет 0.
 	query := `INSERT INTO gophermart.orders (number, user_id, status)
 		VALUES ($1, $2, 'NEW')
 		ON CONFLICT (number) DO NOTHING`
 
-	result, err := db.ExecContext(ctx, query, number, userID)
+	result, err := s.db.ExecContext(ctx, query, number, userID)
 	if err != nil {
 		return err
 	}
@@ -45,7 +45,7 @@ func AddOrder(ctx context.Context, db *sql.DB, userID int, number string) error 
 
 	// Номер уже был — смотрим, кто его загрузил.
 	var ownerID int
-	err = db.QueryRowContext(ctx,
+	err = s.db.QueryRowContext(ctx,
 		`SELECT user_id FROM gophermart.orders WHERE number = $1`, number,
 	).Scan(&ownerID)
 	if err != nil {
@@ -59,13 +59,13 @@ func AddOrder(ctx context.Context, db *sql.DB, userID int, number string) error 
 }
 
 // GetOrders возвращает заказы пользователя, новые — первыми.
-func GetOrders(ctx context.Context, db *sql.DB, userID int) ([]Order, error) {
+func (s *Storage) GetOrders(ctx context.Context, userID int) ([]Order, error) {
 	query := `SELECT number, status, accrual, uploaded_at
 		FROM gophermart.orders
 		WHERE user_id = $1
 		ORDER BY uploaded_at DESC`
 
-	rows, err := db.QueryContext(ctx, query, userID)
+	rows, err := s.db.QueryContext(ctx, query, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -90,12 +90,12 @@ func GetOrders(ctx context.Context, db *sql.DB, userID int) ([]Order, error) {
 
 // GetPendingOrders возвращает номера заказов, расчёт по которым ещё не закончен
 // (статусы NEW и PROCESSING), — их воркер проверяет в accrual.
-func GetPendingOrders(ctx context.Context, db *sql.DB) ([]string, error) {
+func (s *Storage) GetPendingOrders(ctx context.Context) ([]string, error) {
 	query := `SELECT number FROM gophermart.orders
 		WHERE status IN ('NEW', 'PROCESSING')
 		ORDER BY uploaded_at`
 
-	rows, err := db.QueryContext(ctx, query)
+	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -119,18 +119,18 @@ func GetPendingOrders(ctx context.Context, db *sql.DB) ([]string, error) {
 
 // UpdateOrderStatus меняет статус заказа без начисления (PROCESSING или INVALID).
 // Заказ в финальном статусе не трогаем.
-func UpdateOrderStatus(ctx context.Context, db *sql.DB, number, status string) error {
+func (s *Storage) UpdateOrderStatus(ctx context.Context, number, status string) error {
 	query := `UPDATE gophermart.orders SET status = $1
 		WHERE number = $2 AND status IN ('NEW', 'PROCESSING')`
 
-	_, err := db.ExecContext(ctx, query, status, number)
+	_, err := s.db.ExecContext(ctx, query, status, number)
 	return err
 }
 
 // ProcessOrder в одной транзакции ставит заказу статус PROCESSED с начислением
 // и увеличивает баланс владельца заказа.
-func ProcessOrder(ctx context.Context, db *sql.DB, number string, accrual float64) error {
-	tx, err := db.BeginTx(ctx, nil)
+func (s *Storage) ProcessOrder(ctx context.Context, number string, accrual float64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}

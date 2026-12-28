@@ -2,7 +2,6 @@
 package handler
 
 import (
-	"database/sql"
 	"log/slog"
 	"net/http"
 
@@ -14,11 +13,15 @@ import (
 
 // NewRouter собирает роутер со всеми эндпоинтами API из спецификации.
 // jwtSecret — ключ, которым подписываются и проверяются токены.
-func NewRouter(db *sql.DB, logger *slog.Logger, jwtSecret string) http.Handler {
-	h := &Handler{db: db, logger: logger, jwtSecret: jwtSecret}
+// storage — хранилище, в работе это *repository.Storage.
+func NewRouter(storage Storage, logger *slog.Logger, jwtSecret string) http.Handler {
+	h := &Handler{storage: storage, logger: logger, jwtSecret: jwtSecret}
 
 	r := chi.NewRouter()
-	r.Use(chimw.Logger)
+	// Request ID берётся из заголовка X-Request-Id или создаётся новый.
+	r.Use(chimw.RequestID)
+	// Логируем запросы тем же slog-логгером, что и всё приложение.
+	r.Use(middleware.Logger(logger))
 	r.Use(chimw.Recoverer)
 	// Сжимаем ответы, если клиент прислал Accept-Encoding: gzip.
 	r.Use(middleware.Compress)

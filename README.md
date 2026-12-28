@@ -52,6 +52,23 @@ go vet ./...
 go test -race ./...
 ```
 
+Тесты репозитория и запуска сервиса ходят в настоящий PostgreSQL и без `TEST_DATABASE_URI`
+пропускаются. Перед каждым тестом таблицы схемы `gophermart` очищаются, поэтому нужна
+отдельная тестовая база:
+
+```
+createdb gophermart_test
+TEST_DATABASE_URI="postgres://user:pass@localhost:5432/gophermart_test?sslmode=disable" go test -race ./...
+```
+
+Покрытие:
+
+```
+TEST_DATABASE_URI="..." go test -coverprofile=cover.out ./...
+go tool cover -func=cover.out | tail -1   # итог
+go tool cover -html=cover.out             # по строкам в браузере
+```
+
 ## Обновление автотестов из шаблона
 
 ```

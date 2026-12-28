@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"database/sql"
 )
 
 // schemaQueries создают схему и таблицы сервиса, если их ещё нет.
@@ -36,9 +35,9 @@ var schemaQueries = []string{
 
 // CreateTables создаёт схему gophermart и все таблицы сервиса.
 // Запросы с IF NOT EXISTS, поэтому вызывать можно при каждом старте.
-func CreateTables(ctx context.Context, db *sql.DB) error {
+func (s *Storage) CreateTables(ctx context.Context) error {
 	for _, query := range schemaQueries {
-		if _, err := db.ExecContext(ctx, query); err != nil {
+		if _, err := s.db.ExecContext(ctx, query); err != nil {
 			return err
 		}
 	}

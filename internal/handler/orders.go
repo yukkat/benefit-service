@@ -13,6 +13,7 @@ import (
 // UploadOrder — POST /api/user/orders.
 // В теле запроса — номер заказа обычным текстом.
 func (h *Handler) UploadOrder(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxOrderBodySize)
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		http.Error(w, "invalid request", http.StatusBadRequest)
@@ -32,7 +33,7 @@ func (h *Handler) UploadOrder(w http.ResponseWriter, r *http.Request) {
 
 	userID := middleware.UserIDFromContext(r.Context())
 
-	err = repository.AddOrder(r.Context(), h.db, userID, number)
+	err = h.storage.AddOrder(r.Context(), userID, number)
 	if errors.Is(err, repository.ErrOrderUploadedByUser) {
 		w.WriteHeader(http.StatusOK)
 		return
@@ -53,7 +54,7 @@ func (h *Handler) UploadOrder(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) GetOrders(w http.ResponseWriter, r *http.Request) {
 	userID := middleware.UserIDFromContext(r.Context())
 
-	orders, err := repository.GetOrders(r.Context(), h.db, userID)
+	orders, err := h.storage.GetOrders(r.Context(), userID)
 	if err != nil {
 		h.internalError(w, "get orders", err)
 		return

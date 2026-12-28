@@ -58,6 +58,12 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}
+	// Длинный пароль — ошибка клиента, а не сбой сервера, поэтому проверяем
+	// до хеширования. len считает байты: русская буква занимает 2 байта.
+	if len(c.Password) > auth.MaxPasswordLength {
+		http.Error(w, "password is too long: max 72 bytes", http.StatusBadRequest)
+		return
+	}
 
 	hash, err := auth.HashPassword(c.Password)
 	if err != nil {
@@ -75,7 +81,7 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.sendToken(w, userID)
+	h.sendToken(w, r, userID)
 }
 
 // Login — POST /api/user/login.
@@ -101,11 +107,11 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.sendToken(w, userID)
+	h.sendToken(w, r, userID)
 }
 
 // sendToken создаёт токен и отдаёт его в cookie и в заголовке Authorization.
-func (h *Handler) sendToken(w http.ResponseWriter, userID int) {
+func (h *Handler) sendToken(w http.ResponseWriter, r *http.Request, userID int) {
 	token, err := auth.BuildToken(userID, h.jwtSecret)
 	if err != nil {
 		h.internalError(w, "build token", err)
@@ -116,10 +122,23 @@ func (h *Handler) sendToken(w http.ResponseWriter, userID int) {
 		Name:     middleware.TokenCookieName,
 		Value:    token,
 		Path:     "/",
-		HttpOnly: true,
+		HttpOnly: true, // JavaScript на странице не может прочитать cookie
+		// Браузер не приложит cookie к запросу, пришедшему с чужого сайта.
+		SameSite: http.SameSiteStrictMode,
+		// По HTTP браузер не отправит cookie с Secure, поэтому ставим его,
+		// только когда клиент пришёл по HTTPS.
+		Secure: isHTTPS(r),
+		// Cookie живёт столько же, сколько токен в ней.
+		MaxAge: int(auth.TokenTTL.Seconds()),
 	})
 	w.Header().Set("Authorization", "Bearer "+token)
 	w.WriteHeader(http.StatusOK)
+}
+
+// isHTTPS сообщает, что клиент пришёл по HTTPS: либо к нам напрямую по TLS,
+// либо через прокси, который снимает TLS и пишет X-Forwarded-Proto.
+func isHTTPS(r *http.Request) bool {
+	return r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
 }
 
 // internalError пишет ошибку в лог и отвечает клиенту 500.

@@ -1,6 +1,9 @@
 package auth
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestPassword(t *testing.T) {
 	hash, err := HashPassword("secret")
@@ -13,6 +16,16 @@ func TestPassword(t *testing.T) {
 	}
 	if CheckPassword(hash, "wrong") {
 		t.Error("wrong password was accepted")
+	}
+}
+
+func TestPasswordTooLong(t *testing.T) {
+	// Проверяем, что константа совпадает с настоящим пределом bcrypt.
+	if _, err := HashPassword(strings.Repeat("a", MaxPasswordLength)); err != nil {
+		t.Errorf("password of max length: %v", err)
+	}
+	if _, err := HashPassword(strings.Repeat("a", MaxPasswordLength+1)); err == nil {
+		t.Error("password longer than max must be rejected by bcrypt")
 	}
 }
 

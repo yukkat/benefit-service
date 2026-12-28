@@ -9,14 +9,18 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// tokenTTL — сколько живёт токен.
-const tokenTTL = 24 * time.Hour
+// TokenTTL — сколько живёт токен. Столько же живёт и cookie с ним.
+const TokenTTL = 24 * time.Hour
 
 // claims — данные внутри токена: стандартные поля и id пользователя.
 type claims struct {
 	jwt.RegisteredClaims
 	UserID int `json:"user_id"`
 }
+
+// MaxPasswordLength — самый длинный пароль в байтах, который умеет хешировать bcrypt.
+// Для более длинного bcrypt.GenerateFromPassword вернёт bcrypt.ErrPasswordTooLong.
+const MaxPasswordLength = 72
 
 // HashPassword возвращает bcrypt-хеш пароля.
 func HashPassword(password string) (string, error) {
@@ -37,7 +41,7 @@ func CheckPassword(hash, password string) bool {
 func BuildToken(userID int, secret string) (string, error) {
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims{
 		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(tokenTTL)),
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(TokenTTL)),
 		},
 		UserID: userID,
 	})

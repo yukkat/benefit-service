@@ -18,32 +18,34 @@ type contextKey string
 const userIDKey contextKey = "user_id"
 
 // Auth пропускает запрос дальше, только если в нём есть верный токен.
-// Токен ищем в cookie, а если её нет — в заголовке Authorization.
+// Сначала проверяем заголовок Authorization, а если его нет или токен в нём
+// не подошёл — cookie. 401 отвечаем, только когда не подошёл ни один.
 // id пользователя из токена кладём в context запроса.
 // secret — ключ, которым подписаны токены.
 func Auth(secret string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			token := ""
-			if cookie, err := r.Cookie(TokenCookieName); err == nil {
-				token = cookie.Value
-			} else {
-				token = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+			// Токены из запроса в порядке проверки: заголовок, потом cookie.
+			var tokens []string
+			if header := r.Header.Get("Authorization"); header != "" {
+				tokens = append(tokens, strings.TrimPrefix(header, "Bearer "))
+			}
+			if cookie, err := r.Cookie(TokenCookieName); err == nil && cookie.Value != "" {
+				tokens = append(tokens, cookie.Value)
 			}
 
-			if token == "" {
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
+			for _, token := range tokens {
+				userID, err := auth.ParseToken(token, secret)
+				if err != nil {
+					continue // этот токен не подошёл — пробуем следующий
+				}
+
+				ctx := context.WithValue(r.Context(), userIDKey, userID)
+				next.ServeHTTP(w, r.WithContext(ctx))
 				return
 			}
 
-			userID, err := auth.ParseToken(token, secret)
-			if err != nil {
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
-
-			ctx := context.WithValue(r.Context(), userIDKey, userID)
-			next.ServeHTTP(w, r.WithContext(ctx))
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
 		})
 	}
 }

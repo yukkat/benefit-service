@@ -12,7 +12,7 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
-    container: golang:1.27
+    container: golang:1.25
 
     services:
       postgres:
@@ -60,6 +60,9 @@ jobs:
           (cd cmd/accrual && chmod +x accrual_linux_amd64)
 
       - name: Test
+        env:
+          # Ключ подписи JWT для автотестов: секрет JWT_SECRET в настройках репозитория.
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
         run: |
           gophermarttest \
             -test.v -test.run=^TestGophermart$ \
